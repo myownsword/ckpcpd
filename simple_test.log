@@ -1,0 +1,13 @@
+START
+[PASS] Login supervisor | 200
+[PASS] Orders page | ['7', '6', '5', '4', '3']
+[FAIL] Export single | ReadTimeout(ReadTimeoutError("HTTPConnectionPool(host='127.0.0.1', port=5000): Read timed out. (read timeout=15)"))
+[FAIL] Export diff | ReadTimeout(ReadTimeoutError("HTTPConnectionPool(host='127.0.0.1', port=5000): Read timed out. (read timeout=15)"))
+[PASS] Home has pending label
+[PASS] Home has high diff label
+[PASS] Home has 3 stat numbers | ['3', '4', '7']
+[PASS] Pending >= 1 | ['3', '4', '7']
+[PASS] Adjustments exist | 3
+[PASS] Batch B2=280
+[PASS] Batch B3=1200
+END

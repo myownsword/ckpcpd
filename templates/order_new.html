@@ -1,0 +1,189 @@
+{% extends 'base.html' %}
+{% block title %}新建盘点单{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h3 class="mb-0"><i class="bi bi-clipboard-plus"></i> 新建盘点单</h3>
+    <a href="{{ url_for('list_orders') }}" class="btn btn-outline-secondary">
+        <i class="bi bi-arrow-left"></i> 返回
+    </a>
+</div>
+
+<form method="POST" id="newOrderForm">
+<div class="card card-shadow mb-4">
+    <div class="card-header bg-white">
+        <h5 class="mb-0"><i class="bi bi-check2-square"></i> 选择盘点批次（可多选）</h5>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:50px;">
+                            <div class="form-check mb-0">
+                                <input type="checkbox" class="form-check-input" id="selectAll" onchange="toggleAll()">
+                            </div>
+                        </th>
+                        <th>批次号</th>
+                        <th>商品编码</th>
+                        <th>商品名称</th>
+                        <th>仓位</th>
+                        <th class="text-end">账面数</th>
+                        <th>实盘数</th>
+                        <th>差异原因</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for b in batches %}
+                    <tr>
+                        <td>
+                            <div class="form-check mb-0">
+                                <input type="checkbox" class="form-check-input batch-check"
+                                       name="batch_ids" value="{{ b.id }}"
+                                       id="check_{{ b.id }}"
+                                       {% if b.id|string in selected_ids %}checked{% endif %}
+                                       onchange="toggleRow({{ b.id }})">
+                            </div>
+                        </td>
+                        <td><code>{{ b.batch_no }}</code></td>
+                        <td>{{ b.product_code }}</td>
+                        <td>{{ b.product_name }}</td>
+                        <td><span class="badge bg-info">{{ b.location }}</span></td>
+                        <td class="text-end"><strong class="book-qty" id="book_{{ b.id }}">{{ b.book_qty }}</strong> {{ b.unit }}</td>
+                        <td style="width:140px;">
+                            <input type="number" name="actual_qty_{{ b.id }}"
+                                   id="actual_{{ b.id }}" min="0" step="1"
+                                   class="form-control form-control-sm actual-input"
+                                   value="{{ actual_qty_map.get(b.id, '') }}"
+                                   placeholder="实盘数"
+                                   oninput="calcDiff({{ b.id }})">
+                        </td>
+                        <td style="width:200px;">
+                            <input type="text" name="diff_reason_{{ b.id }}"
+                                   id="reason_{{ b.id }}"
+                                   class="form-control form-control-sm"
+                                   value="{{ diff_reason_map.get(b.id, '') }}"
+                                   placeholder="差异原因">
+                        </td>
+                    </tr>
+                    <tr id="diffrow_{{ b.id }}" style="display:none;">
+                        <td colspan="8" class="bg-light ps-5">
+                            <small>
+                                <span class="text-muted">差异：</span>
+                                <strong id="diffval_{{ b.id }}">-</strong>
+                                <span id="difflabel_{{ b.id }}"></span>
+                            </small>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">暂无批次数据，请先登记批次</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="d-flex gap-3 justify-content-center">
+    <button type="submit" name="action" value="save" class="btn btn-outline-secondary px-5 py-2">
+        <i class="bi bi-save"></i> 保存草稿
+    </button>
+    <button type="submit" name="action" value="submit" class="btn btn-success px-5 py-2">
+        <i class="bi bi-send"></i> 提交复核
+    </button>
+    <a href="{{ url_for('list_orders') }}" class="btn btn-light border px-5 py-2">
+        <i class="bi bi-x"></i> 取消
+    </a>
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleAll() {
+    const checked = document.getElementById('selectAll').checked;
+    document.querySelectorAll('.batch-check').forEach(cb => {
+        cb.checked = checked;
+        toggleRow(cb.value);
+    });
+}
+function toggleRow(bid) {
+    const cb = document.getElementById('check_' + bid);
+    const diffrow = document.getElementById('diffrow_' + bid);
+    if (cb.checked) {
+        diffrow.style.display = '';
+        calcDiff(bid);
+    } else {
+        diffrow.style.display = 'none';
+    }
+}
+function calcDiff(bid) {
+    const book = parseInt(document.getElementById('book_' + bid).textContent) || 0;
+    const actualInput = document.getElementById('actual_' + bid);
+    const val = actualInput.value;
+    const diffval = document.getElementById('diffval_' + bid);
+    const difflabel = document.getElementById('difflabel_' + bid);
+    if (val === '' || val === null) {
+        diffval.textContent = '-';
+        difflabel.textContent = '';
+        return;
+    }
+    const actual = parseInt(val) || 0;
+    const diff = actual - book;
+    const pct = book === 0 ? (Math.abs(diff) >= 1 ? 999 : 0) : (Math.abs(diff) / book);
+    diffval.textContent = (diff > 0 ? '+' : '') + diff;
+    if (pct >= 0.2 && Math.abs(diff) >= 1) {
+        diffval.className = 'diff-high';
+        difflabel.innerHTML = '<span class="badge bg-danger ms-2">高差异</span>';
+    } else if (diff > 0) {
+        diffval.className = 'diff-surplus';
+        difflabel.innerHTML = '<span class="badge bg-info ms-2">盘盈</span>';
+    } else if (diff < 0) {
+        diffval.className = 'diff-loss';
+        difflabel.innerHTML = '<span class="badge bg-warning ms-2">盘亏</span>';
+    } else {
+        diffval.className = 'text-success';
+        difflabel.innerHTML = '<span class="badge bg-success ms-2">无差异</span>';
+    }
+}
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.batch-check').forEach(cb => {
+        if (cb.checked) toggleRow(cb.value);
+    });
+    document.querySelectorAll('.actual-input').forEach(inp => {
+        if (inp.value !== '') {
+            const bid = inp.name.split('_')[2];
+            calcDiff(bid);
+        }
+    });
+});
+document.getElementById('newOrderForm').addEventListener('submit', (e) => {
+    const action = e.submitter ? e.submitter.value : 'save';
+    if (action !== 'submit') return;
+    const checked = document.querySelectorAll('.batch-check:checked');
+    if (checked.length === 0) {
+        e.preventDefault();
+        alert('请至少选择一个批次！');
+        return;
+    }
+    let ok = true;
+    checked.forEach(cb => {
+        const bid = cb.value;
+        const inp = document.getElementById('actual_' + bid);
+        const v = inp.value.trim();
+        if (v === '') {
+            inp.classList.add('is-invalid');
+            ok = false;
+        } else if (parseInt(v) < 0 || isNaN(parseInt(v))) {
+            inp.classList.add('is-invalid');
+            ok = false;
+        } else {
+            inp.classList.remove('is-invalid');
+        }
+    });
+    if (!ok) {
+        e.preventDefault();
+        alert('实盘数量不能为空且不能为负数！');
+    }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,21 @@
+﻿============================================================
+仓库批次盘点系统 - 完整功能验证
+============================================================
+
+【1】登录验证
+python : Traceback (most recent call last):
+所在位置 行:1 字符: 33
++ cd e:\jianzhiworkspace\ckpcpd ; python test_system.py 2>&1 | Out-Fi
+le ...
++                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent  
+   call last)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "E:\jianzhiworkspace\ckpcpd\test_system.py", line 26, in <modu
+le>
+    check('登录页可访问', r.status_code == 200)
+  File "E:\jianzhiworkspace\ckpcpd\test_system.py", line 13, in check
+    print(f'{status} - {name}')
+UnicodeEncodeError: 'gbk' codec can't encode character '\u2705' in po
+sition 0: illegal multibyte sequence

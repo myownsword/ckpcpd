@@ -1,0 +1,15 @@
+=== FINAL TEST RESULTS (14-17) ===
+
+[PASS] 1. Supervisor login
+[PASS] 2. Orders page loads | oids=['6', '5', '4', '3', '2', '1']
+[FAIL] 14. Export CSV tests | HTTPConnectionPool(host='127.0.0.1', port=5000): Read timed out. (read timeout=15)
+[PASS] 10. Home page shows pending count text
+[PASS] 11. Home page shows high diff text
+[PASS] 12. Home has stat numbers | nums=['3', '4', '7']
+[PASS] 13. Pending count > 0 (at least one pending) | pending=3
+[FAIL] 14. Adjustments page has rows | rows=3
+[PASS] 15. Adjustments page has header
+[PASS] 16. Batch B2 has updated qty 280
+[PASS] 17. Batch B3 has updated qty 1200
+
+Total: 11, Passed: 9, Failed: 2

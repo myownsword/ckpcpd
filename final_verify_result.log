@@ -1,0 +1,87 @@
+﻿============================================================
+FINAL VERIFICATION - using Flask test_client
+============================================================
+
+--- [1-3] Basic ---
+[PASS] Keeper login | 200
+[PASS] Batch list OK
+[PASS] Empty qty rejected
+[PASS] Negative qty rejected
+
+--- [4-9] Full cycle ---
+[PASS] Save draft OK
+[PASS] Draft order created | oid=1
+[PASS] Draft -> Submit pending
+python : E:\jianzhiworkspace\ckpcpd\final_verify.py:94: LegacyAPIWarn
+ing: The Query.get() method is considered legacy as of the 1.x series
+ of SQLAlchemy and becomes a legacy construct in 2.0. The method is n
+ow available as Session.get() (deprecated since: 2.0) (Background on 
+SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+所在位置 行:1 字符: 33
++ cd e:\jianzhiworkspace\ckpcpd ; python final_verify.py 2>&1 | Out-F
+il ...
++                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (E:\jianzhiworks...lche. 
+   me/e/b8d9):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  st = CheckOrder.query.get(oid).status
+[PASS] Status = pending | pending
+[PASS] Supervisor return
+E:\jianzhiworkspace\ckpcpd\final_verify.py:105: LegacyAPIWarning: The
+ Query.get() method is considered legacy as of the 1.x series of SQLA
+lchemy and becomes a legacy construct in 2.0. The method is now avail
+able as Session.get() (deprecated since: 2.0) (Background on SQLAlche
+my 2.0 at: https://sqlalche.me/e/b8d9)
+  st = CheckOrder.query.get(oid).status
+[PASS] Status = returned | returned
+[PASS] Returned can edit
+[PASS] Edited and resubmitted OK
+[PASS] Confirmed + adjustments generated
+E:\jianzhiworkspace\ckpcpd\final_verify.py:132: LegacyAPIWarning: The
+ Query.get() method is considered legacy as of the 1.x series of SQLA
+lchemy and becomes a legacy construct in 2.0. The method is now avail
+able as Session.get() (deprecated since: 2.0) (Background on SQLAlche
+my 2.0 at: https://sqlalche.me/e/b8d9)
+  st = CheckOrder.query.get(oid).status
+[PASS] Status = confirmed | confirmed
+[PASS] Adjustment records > 0 | 2
+
+--- [10] Confirmed lock ---
+[PASS] Confirmed -> edit blocked (redirect/flash)
+
+--- [11-12] Inventory + Details ---
+[PASS] Batch B2 qty = 280 | 280
+[PASS] Batch B3 qty = 1200 | 1200
+[PASS] Detail has book/actual/reason/opinion
+
+--- [13] Filter ---
+[PASS] Filter by status OK
+[PASS] Filter by location OK
+[PASS] Filter by diff status OK
+
+--- [14] Export CSV ---
+[PASS] Export order status 200
+[PASS] Export filename has PD (order no)
+[PASS] Export filename = 鐩樼偣宸紓_xxx.csv
+[PASS] Export content-type = csv
+[PASS] Export content contains batch B2
+[PASS] Export content has header rows
+[PASS] Export diff summary status 200
+[PASS] Summary filename contains 鐩樼偣宸紓姹囨€?
+
+--- [15/17] Persistence (Simulated restart via fresh session) ---
+  Before: {'b1': 500, 'b2': 280, 'b3': 1200, 'b4': 50, 'b5': 80, 'adj': 2, 'ords': 1}
+  After:  {'b1': 500, 'b2': 280, 'b3': 1200, 'b4': 50, 'b5': 80, 'adj': 2, 'ords': 1}
+[PASS] Batch1 persisted | 500 vs 500
+[PASS] Batch2 persisted | 280 vs 280
+[PASS] Batch3 persisted | 1200 vs 1200
+[PASS] Adjustment records persisted | 2 vs 2
+[PASS] CheckOrder records persisted | 1 vs 1
+
+--- [15/17 extra] REAL restart: close DB engine, re-bind ---
+Traceback (most recent call last):
+  File "E:\jianzhiworkspace\ckpcpd\final_verify.py", line 249, in <mo
+dule>
+    cur.execute('SELECT batch_no, book_qty FROM batches ORDER BY id')
+sqlite3.OperationalError: no such table: batches

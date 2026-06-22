@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block title %}登录 - 仓库批次盘点系统{% endblock %}
+{% block content %}
+<div class="row justify-content-center mt-5">
+    <div class="col-md-5">
+        <div class="card card-shadow">
+            <div class="card-header bg-primary text-white text-center py-4">
+                <h3 class="mb-0"><i class="bi bi-box-seam me-2"></i>仓库批次盘点系统</h3>
+                <p class="mb-0 mt-2 text-white-50">请登录以继续</p>
+            </div>
+            <div class="card-body p-4">
+                <form method="POST" class="needs-validation" novalidate>
+                    <div class="mb-3">
+                        <label class="form-label">用户名</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-person"></i></span>
+                            <input type="text" name="username" class="form-control" required placeholder="keeper 或 supervisor">
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label">密码</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                            <input type="password" name="password" class="form-control" required placeholder="123456">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100 py-2">
+                        <i class="bi bi-box-arrow-in-right"></i> 登录
+                    </button>
+                </form>
+                <hr>
+                <div class="small text-muted">
+                    <p class="mb-1"><strong>测试账号：</strong></p>
+                    <p class="mb-1">仓管员：<code>keeper</code> / <code>123456</code></p>
+                    <p class="mb-0">主　管：<code>supervisor</code> / <code>123456</code></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
