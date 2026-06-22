@@ -669,9 +669,9 @@ def review_order(order_id):
                 return redirect(url_for('view_order', order_id=order.id))
 
         for item in order.items:
-            if item.recount_required:
+            if item.diff_status == DIFF_HIGH:
                 if not item.recount_item or item.recount_item.actual_qty is None:
-                    flash(f'批次 {item.batch.batch_no} 需要重盘但结果缺失，必须先完成重盘才能确认', 'danger')
+                    flash(f'批次 {item.batch.batch_no} 差异超过阈值，必须先发起重盘并完成重盘后才能确认', 'danger')
                     return redirect(url_for('view_order', order_id=order.id))
 
         existing_adjustments = Adjustment.query.filter_by(order_id=order.id).count()

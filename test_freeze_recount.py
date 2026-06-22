@@ -163,6 +163,32 @@ with app.app_context():
 
 client.get('/logout')
 
+# ============ TEST 3B: 高差异未发起重盘时直接确认被拒绝 ============
+print('\n--- [TEST 3B] 高差异盘点单未发起重盘时，主管直接确认应被拒绝 ---')
+client.post('/login', data={'username':'supervisor','password':'123456'}, follow_redirects=True)
+
+with app.app_context():
+    order = CheckOrder.query.get(oid)
+    high_diff_items = [it for it in order.items if it.diff_status == 'high']
+    P('盘点单存在高差异明细', len(high_diff_items) >= 2, f'high diff items: {len(high_diff_items)}')
+    recount_not_initiated = [it for it in high_diff_items if not it.recount_required]
+    P('高差异明细尚未发起重盘', len(recount_not_initiated) >= 2, f'not initiated: {len(recount_not_initiated)}')
+
+r = client.post(f'/orders/{oid}/review', data={
+    'action': 'confirm',
+    'supervisor_remark': 'try confirm without initiating recount'
+}, follow_redirects=True)
+P('未发起重盘时确认被拦截', r.status_code == 200)
+P('未发起重盘拦截提示包含差异阈值',
+  b'\xe5\xb7\xae\xe5\xbc\x82\xe8\xb6\x85\xe8\xbf\x87\xe9\x98\x88\xe5\x80\xbc' in r.data or b'\xe5\xb7\xae\xe5\xbc\x82' in r.data or b'\xe9\x87\x8d\xe7\x9b\x98' in r.data)
+with app.app_context():
+    order = CheckOrder.query.get(oid)
+    P('未发起重盘时状态仍为 pending', order.status == STATUS_PENDING, order.status)
+    adj_count = Adjustment.query.filter_by(order_id=oid).count()
+    P('未发起重盘时未生成调整记录', adj_count == 0)
+
+client.get('/logout')
+
 # ============ TEST 4: 重盘缺失不能确认 ============
 print('\n--- [TEST 4] 高差异必须重盘，重盘缺失不能确认 ---')
 client.post('/login', data={'username':'supervisor','password':'123456'}, follow_redirects=True)
