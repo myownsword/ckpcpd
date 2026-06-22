@@ -40,10 +40,9 @@
                         <td><span class="badge bg-info">{{ adj.batch_rel.location }}</span></td>
                         <td class="text-end">{{ adj.before_qty }}</td>
                         <td class="text-end">
-                            {% if adj.adjust_qty > 0 %}<span class="diff-surplus">+{% endif %}
-                            {{ adj.adjust_qty }}
-                            {% if adj.adjust_qty > 0 %}</span>{% endif %}
-                            {% if adj.adjust_qty < 0 %}<span class="diff-loss">{{ adj.adjust_qty }}</span>{% endif %}
+                            {% if adj.adjust_qty > 0 %}<span class="diff-surplus">+{{ adj.adjust_qty }}</span>
+                            {% elif adj.adjust_qty < 0 %}<span class="diff-loss">{{ adj.adjust_qty }}</span>
+                            {% else %}<span class="text-success fw-semibold">0</span>{% endif %}
                         </td>
                         <td class="text-end"><strong>{{ adj.after_qty }}</strong></td>
                         <td>{{ adj.reason or '-' }}</td>

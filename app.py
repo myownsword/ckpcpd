@@ -494,9 +494,6 @@ def edit_order(order_id):
 @login_required(ROLE_SUPERVISOR)
 def review_order(order_id):
     order = CheckOrder.query.get_or_404(order_id)
-    if order.status != STATUS_PENDING:
-        flash('当前状态不允许复核', 'danger')
-        return redirect(url_for('view_order', order_id=order.id))
 
     action = request.form.get('action', '')
     opinion_map = {}
@@ -509,35 +506,51 @@ def review_order(order_id):
         item.supervisor_opinion = opinion_map.get(item.batch_id, item.supervisor_opinion)
 
     if action == 'confirm':
+        # 重复确认防护：只要已经确认过（含已生成调整记录），必须拒绝
+        if order.status == STATUS_CONFIRMED:
+            flash('该盘点单已确认，禁止重复确认！', 'danger')
+            return redirect(url_for('view_order', order_id=order.id))
+        if order.status != STATUS_PENDING:
+            flash('当前状态不允许确认，仅待复核状态可以确认', 'danger')
+            return redirect(url_for('view_order', order_id=order.id))
+
         for item in order.items:
             if item.actual_qty is None:
                 flash('存在未填写实盘数量的项，无法确认', 'danger')
                 return redirect(url_for('view_order', order_id=order.id))
 
+        # 每条明细均生成调整记录（差异为零也要写入，可追溯）
         for item in order.items:
             before = item.batch.book_qty
-            adjust = item.diff_qty
+            adjust = item.diff_qty or 0
             after = item.actual_qty
+            if adjust == 0:
+                reason_str = item.diff_reason or '盘点确认：账面与实盘一致，零差异'
+            else:
+                reason_str = item.diff_reason or '盘点确认调整'
+            adj = Adjustment(
+                order_id=order.id,
+                batch_id=item.batch_id,
+                before_qty=before,
+                adjust_qty=adjust,
+                after_qty=after,
+                reason=reason_str
+            )
+            db.session.add(adj)
+            # 仅非零差异修改批次库存，零差异保持原样
             if adjust != 0:
-                adj = Adjustment(
-                    order_id=order.id,
-                    batch_id=item.batch_id,
-                    before_qty=before,
-                    adjust_qty=adjust,
-                    after_qty=after,
-                    reason=item.diff_reason or ('盘点调整: ' + STATUS_LABELS[item.diff_status]
-                                               if hasattr(item, 'diff_status') else '盘点调整')
-                )
-                db.session.add(adj)
                 item.batch.book_qty = after
 
         order.status = STATUS_CONFIRMED
         order.supervisor_name = session['name']
         order.supervisor_remark = request.form.get('supervisor_remark', '').strip()
         db.session.commit()
-        flash('盘点单已确认，库存调整记录已生成', 'success')
+        flash(f'盘点单已确认，共生成 {len(order.items)} 条调整记录', 'success')
 
     elif action == 'return':
+        if order.status != STATUS_PENDING:
+            flash('当前状态不允许退回', 'danger')
+            return redirect(url_for('view_order', order_id=order.id))
         order.status = STATUS_RETURNED
         order.supervisor_name = session['name']
         order.supervisor_remark = request.form.get('supervisor_remark', '').strip()
