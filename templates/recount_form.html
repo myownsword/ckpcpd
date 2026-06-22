@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% block title %}重盘录入 - {{ order.order_no }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-1"><i class="bi bi-arrow-repeat"></i> 重盘结果录入</h3>
+        <div class="d-flex align-items-center gap-3">
+            <code class="fs-6">{{ order.order_no }}</code>
+            <span class="badge bg-warning text-dark">重盘中</span>
+        </div>
+    </div>
+    <a href="{{ url_for('view_order', order_id=order.id) }}" class="btn btn-outline-secondary">
+        <i class="bi bi-arrow-left"></i> 返回盘点单详情
+    </a>
+</div>
+
+<div class="alert alert-info">
+    <i class="bi bi-info-circle"></i> 以下批次因首次盘点差异较大，需要进行重盘。请仔细核对后录入重盘实盘数量。
+</div>
+
+<form method="POST">
+<div class="card card-shadow">
+    <div class="card-header bg-white">
+        <h5 class="mb-0"><i class="bi bi-list-check"></i> 重盘批次明细</h5>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>批次号</th>
+                        <th>商品</th>
+                        <th>仓位</th>
+                        <th class="text-end">账面数</th>
+                        <th class="text-end">首次实盘</th>
+                        <th class="text-end">首次差异</th>
+                        <th class="text-end bg-warning bg-opacity-10">重盘实盘 <span class="text-danger">*</span></th>
+                        <th class="bg-warning bg-opacity-10">重盘差异原因</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for rc in recount_items %}
+                    {% set first = rc.check_item_rel %}
+                    <tr>
+                        <td><code>{{ rc.batch_rel.batch_no }}</code></td>
+                        <td>
+                            <div><strong>{{ rc.batch_rel.product_name }}</strong></div>
+                            <small class="text-muted">{{ rc.batch_rel.product_code }}</small>
+                        </td>
+                        <td><span class="badge bg-info">{{ rc.batch_rel.location }}</span></td>
+                        <td class="text-end"><strong>{{ rc.book_qty }}</strong></td>
+                        <td class="text-end">
+                            {% if first.actual_qty is none %}
+                                <span class="text-danger">未填写</span>
+                            {% else %}
+                                <strong>{{ first.actual_qty }}</strong>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            {% if first.diff_qty is not none %}
+                                {% if first.diff_status == 'high' %}
+                                    <span class="diff-high">
+                                {% elif first.diff_status == 'surplus' %}
+                                    <span class="diff-surplus">
+                                {% elif first.diff_status == 'loss' %}
+                                    <span class="diff-loss">
+                                {% else %}
+                                    <span>
+                                {% endif %}
+                                {{ '+' if first.diff_qty > 0 else '' }}{{ first.diff_qty }}
+                                </span>
+                            {% else %}
+                                <span class="text-muted">-</span>
+                            {% endif %}
+                        </td>
+                        <td class="bg-warning bg-opacity-10">
+                            <input type="number" min="0" name="recount_actual_qty_{{ rc.check_item_id }}"
+                                   class="form-control form-control-sm text-end"
+                                   value="{{ actual_qty_map.get(rc.check_item_id, '') if actual_qty_map.get(rc.check_item_id) is not none else '' }}"
+                                   placeholder="请输入重盘数量"
+                                   {% if rc.actual_qty is not none %}readonly{% endif %}>
+                        </td>
+                        <td class="bg-warning bg-opacity-10">
+                            <textarea name="recount_diff_reason_{{ rc.check_item_id }}" rows="2"
+                                      class="form-control form-control-sm"
+                                      placeholder="说明差异原因"
+                                      {% if rc.actual_qty is not none %}readonly{% endif %}>{{ diff_reason_map.get(rc.check_item_id, '') }}</textarea>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="mt-4 text-center">
+    <a href="{{ url_for('view_order', order_id=order.id) }}" class="btn btn-outline-secondary me-3">
+        <i class="bi bi-x-circle"></i> 取消
+    </a>
+    <button type="submit" class="btn btn-primary px-5">
+        <i class="bi bi-save"></i> 提交重盘结果
+    </button>
+</div>
+</form>
+{% endblock %}

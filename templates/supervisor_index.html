@@ -6,7 +6,7 @@
 </div>
 
 <div class="row mb-4">
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card card-shadow border-0">
             <div class="card-body">
                 <div class="d-flex align-items-center">
@@ -23,7 +23,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card card-shadow border-0">
             <div class="card-body">
                 <div class="d-flex align-items-center">
@@ -40,18 +40,35 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card card-shadow border-0">
             <div class="card-body">
                 <div class="d-flex align-items-center">
                     <div class="flex-shrink-0">
-                        <div class="bg-success text-white rounded-3 p-3">
-                            <i class="bi bi-clipboard-check fs-3"></i>
+                        <div class="bg-info text-white rounded-3 p-3">
+                            <i class="bi bi-arrow-repeat fs-3"></i>
                         </div>
                     </div>
                     <div class="flex-grow-1 ms-3">
-                        <h6 class="text-muted mb-1">盘点单总数</h6>
-                        <h2 class="mb-0">{{ recent_orders|length }}</h2>
+                        <h6 class="text-muted mb-1">待重盘批次数</h6>
+                        <h2 class="mb-0">{{ recount_pending_count }}</h2>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card card-shadow border-0">
+            <div class="card-body">
+                <div class="d-flex align-items-center">
+                    <div class="flex-shrink-0">
+                        <div class="bg-primary text-white rounded-3 p-3">
+                            <i class="bi bi-snow fs-3"></i>
+                        </div>
+                    </div>
+                    <div class="flex-grow-1 ms-3">
+                        <h6 class="text-muted mb-1">冻结记录数</h6>
+                        <h2 class="mb-0">{{ frozen_count }}</h2>
                     </div>
                 </div>
             </div>
@@ -60,14 +77,19 @@
 </div>
 
 <div class="row mb-4">
-    <div class="col-md-6">
+    <div class="col-md-4">
         <a href="{{ url_for('list_orders', status='pending') }}" class="btn btn-warning btn-lg w-100 py-3 text-white">
             <i class="bi bi-search"></i> 查看待复核单据
         </a>
     </div>
-    <div class="col-md-6">
+    <div class="col-md-4">
         <a href="{{ url_for('list_adjustments') }}" class="btn btn-info btn-lg w-100 py-3 text-white">
             <i class="bi bi-arrow-left-right"></i> 查看调整记录
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a href="{{ url_for('manage_freeze') }}" class="btn btn-outline-danger btn-lg w-100 py-3">
+            <i class="bi bi-snow"></i> 库存冻结管理
         </a>
     </div>
 </div>

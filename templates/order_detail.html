@@ -33,6 +33,26 @@
                 </button>
             </form>
         {% endif %}
+        {% set ns_recount = namespace(need=false, has_pending=false, has_completed=false) %}
+        {% for it in order.items %}
+            {% if it.recount_required %}{% set ns_recount.need = true %}{% endif %}
+            {% if it.recount_item and it.recount_item.actual_qty is none %}{% set ns_recount.has_pending = true %}{% endif %}
+            {% if it.recount_item and it.recount_item.actual_qty is not none %}{% set ns_recount.has_completed = true %}{% endif %}
+        {% endfor %}
+        {% if order.status == 'pending' and session.get('role') == 'supervisor' %}
+            {% if not ns_recount.need %}
+            <form method="POST" action="{{ url_for('initiate_recount', order_id=order.id) }}" class="d-inline">
+                <button type="submit" class="btn btn-outline-warning">
+                    <i class="bi bi-arrow-repeat"></i> 发起重盘
+                </button>
+            </form>
+            {% endif %}
+        {% endif %}
+        {% if ns_recount.need and (ns_recount.has_pending or not ns_recount.has_completed) and session.get('role') == 'keeper' and order.status != 'confirmed' %}
+            <a href="{{ url_for('enter_recount', order_id=order.id) }}" class="btn btn-warning text-white">
+                <i class="bi bi-arrow-repeat"></i> 录入重盘
+            </a>
+        {% endif %}
         <a href="{{ url_for('list_orders') }}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left"></i> 返回列表
         </a>
@@ -109,6 +129,19 @@
                         </div>
                     </div>
                 </div>
+                {% if ns_recount.need %}
+                <hr class="my-3">
+                <div class="alert alert-warning py-2 mb-0">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <small>
+                        {% if ns_recount.has_completed %}
+                            已完成重盘：{{ order.items|selectattr('recount_item')|selectattr('recount_item.actual_qty')|list|length }} / {{ order.items|selectattr('recount_required')|list|length }} 项
+                        {% else %}
+                            有待重盘项目，共 {{ order.items|selectattr('recount_required')|list|length }} 项需要重盘
+                        {% endif %}
+                    </small>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -128,9 +161,13 @@
                         <th>商品</th>
                         <th>仓位</th>
                         <th class="text-end">账面数</th>
-                        <th class="text-end">实盘数</th>
-                        <th class="text-end">差异数</th>
-                        <th>差异状态</th>
+                        <th class="text-end">首次实盘</th>
+                        <th class="text-end">首次差异</th>
+                        <th>首次差异状态</th>
+                        {% if ns_recount.need %}
+                        <th class="text-end bg-warning bg-opacity-10">重盘实盘</th>
+                        <th class="text-end bg-warning bg-opacity-10">重盘差异</th>
+                        {% endif %}
                         <th>差异原因</th>
                         {% if can_review %}<th>复核意见</th>{% endif %}
                     </tr>
@@ -139,8 +176,14 @@
                     {% for item in order.items %}
                     {% set ds = item.diff_status %}
                     {% set dl = DIFF_LABELS.get(ds, ('-', 'secondary')) %}
+                    {% set rc = item.recount_item %}
                     <tr>
-                        <td><code>{{ item.batch.batch_no }}</code></td>
+                        <td>
+                            <code>{{ item.batch.batch_no }}</code>
+                            {% if item.recount_required %}
+                            <div><span class="badge bg-warning text-dark mt-1"><i class="bi bi-arrow-repeat"></i> 已发起重盘</span></div>
+                            {% endif %}
+                        </td>
                         <td>
                             <div><strong>{{ item.batch.product_name }}</strong></div>
                             <small class="text-muted">{{ item.batch.product_code }}</small>
@@ -182,16 +225,43 @@
                                 <span class="badge bg-{{ dl[1] }}">{{ dl[0] }}</span>
                             {% endif %}
                         </td>
-                        <td>
-                            {% if can_review %}
-                                <div class="fw-semibold">{{ item.diff_reason or '<span class="text-muted">未说明</span>'|safe }}</div>
+                        {% if ns_recount.need %}
+                        <td class="bg-warning bg-opacity-10 text-end">
+                            {% if rc %}
+                                {% if rc.actual_qty is none %}
+                                    <span class="text-danger">未录入</span>
+                                {% else %}
+                                    <strong>{{ rc.actual_qty }}</strong>
+                                    {% if rc.recounted_by %}
+                                        <div><small class="text-muted">{{ rc.recounted_by }}</small></div>
+                                    {% endif %}
+                                {% endif %}
                             {% else %}
-                                {{ item.diff_reason or '-' }}
+                                    <span class="text-muted">-</span>
+                            {% endif %}
+                        </td>
+                        <td class="bg-warning bg-opacity-10 text-end">
+                            {% if rc and rc.actual_qty is not none %}
+                                {% set rdiff = rc.actual_qty - rc.book_qty %}
+                                {% if rdiff > 0 %}<span class="diff-surplus">+{{ rdiff }}</span>
+                                {% elif rdiff < 0 %}<span class="diff-loss">{{ rdiff }}</span>
+                                {% else %}<span class="text-success">0</span>{% endif %}
+                            {% else %}
+                                <span class="text-muted">-</span>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                        <td>
+                            <div>{{ item.diff_reason or '-' }}</div>
+                            {% if rc and rc.diff_reason %}
+                            <div class="mt-1 small text-warning">
+                                <i class="bi bi-arrow-repeat"></i> 重盘原因：{{ rc.diff_reason }}
+                            </div>
                             {% endif %}
                             {% if item.supervisor_opinion and not can_review %}
-                                <div class="mt-1 small text-primary">
-                                    <i class="bi bi-chat-dots"></i> 主管：{{ item.supervisor_opinion }}
-                                </div>
+                            <div class="mt-1 small text-primary">
+                                <i class="bi bi-chat-dots"></i> 主管：{{ item.supervisor_opinion }}
+                            </div>
                             {% endif %}
                         </td>
                         {% if can_review %}
@@ -220,13 +290,20 @@
             <textarea name="supervisor_remark" rows="2" class="form-control"
                       placeholder="请填写复核意见，退回时请说明原因">{{ order.supervisor_remark }}</textarea>
         </div>
+        {% if ns_recount.need and not ns_recount.has_completed and ns_recount.has_pending %}
+        <div class="alert alert-danger">
+            <i class="bi bi-exclamation-triangle"></i>
+            <strong>注意：</strong>仍有待完成的重盘项目，必须先完成所有重盘后才能确认！
+        </div>
+        {% endif %}
         <div class="d-flex gap-3 justify-content-center">
             <button type="submit" name="action" value="return" class="btn btn-warning px-5 py-2 text-white"
-                    onclick="return confirm('确定要退回此盘点单吗？仓管员可以修改后重新提交。')">
+                    onclick="return confirm('确定要退回此盘点单吗？仓管员可以修改后重新提交，冻结状态将保持。')">
                 <i class="bi bi-arrow-return-left"></i> 退回修改
             </button>
             <button type="submit" name="action" value="confirm" class="btn btn-success px-5 py-2"
-                    onclick="return confirm('确认后将生成调整记录并更新批次库存，操作不可撤销！确认吗？')">
+                    {% if ns_recount.need and ns_recount.has_pending %}disabled{% endif %}
+                    onclick="return confirm('确认后将生成调整记录、自动解冻相关批次/仓位，操作不可撤销！确认吗？')">
                 <i class="bi bi-check-circle"></i> 确认通过
             </button>
         </div>

@@ -83,6 +83,14 @@ class CheckItem(db.Model):
     actual_qty = db.Column(db.Integer)
     diff_reason = db.Column(db.String(500), default='')
     supervisor_opinion = db.Column(db.String(500), default='')
+    recount_required = db.Column(db.Boolean, default=False)
+    recount_initiated = db.Column(db.Boolean, default=False)
+
+    recount_item_rel = db.relationship('ReCountItem', back_populates='check_item_rel', uselist=False, cascade='all, delete-orphan')
+
+    @property
+    def recount_item(self):
+        return self.recount_item_rel
 
     @property
     def diff_qty(self):
@@ -121,6 +129,72 @@ class Adjustment(db.Model):
     reason = db.Column(db.String(500), default='')
 
     batch_rel = db.relationship('Batch', backref='adjustments')
+
+
+class FreezeRecord(db.Model):
+    __tablename__ = 'freeze_records'
+    id = db.Column(db.Integer, primary_key=True)
+    batch_id = db.Column(db.Integer, db.ForeignKey('batches.id'), nullable=True)
+    location = db.Column(db.String(50), nullable=True)
+    frozen = db.Column(db.Boolean, default=True, nullable=False)
+    frozen_by = db.Column(db.String(50), nullable=False)
+    frozen_at = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    unfrozen_by = db.Column(db.String(50))
+    unfrozen_at = db.Column(db.DateTime)
+    remark = db.Column(db.String(500), default='')
+
+    batch = db.relationship('Batch', backref='freeze_records')
+
+    @property
+    def target_label(self):
+        if self.batch_id:
+            return f'批次 {self.batch.batch_no}' if self.batch else f'批次ID {self.batch_id}'
+        if self.location:
+            return f'仓位 {self.location}'
+        return '未知'
+
+    @staticmethod
+    def is_batch_frozen(batch_id):
+        if not batch_id:
+            return False
+        batch = Batch.query.get(batch_id)
+        if not batch:
+            return False
+        return FreezeRecord.query.filter(
+            db.or_(
+                db.and_(FreezeRecord.batch_id == batch_id, FreezeRecord.frozen == True),
+                db.and_(FreezeRecord.location == batch.location, FreezeRecord.frozen == True)
+            )
+        ).first() is not None
+
+    @staticmethod
+    def is_location_frozen(location):
+        if not location:
+            return False
+        return FreezeRecord.query.filter_by(location=location, frozen=True).first() is not None
+
+
+class ReCountItem(db.Model):
+    __tablename__ = 'recount_items'
+    id = db.Column(db.Integer, primary_key=True)
+    check_item_id = db.Column(db.Integer, db.ForeignKey('check_items.id'), nullable=False)
+    order_id = db.Column(db.Integer, db.ForeignKey('check_orders.id'), nullable=False)
+    batch_id = db.Column(db.Integer, db.ForeignKey('batches.id'), nullable=False)
+    book_qty = db.Column(db.Integer, nullable=False)
+    actual_qty = db.Column(db.Integer)
+    diff_reason = db.Column(db.String(500), default='')
+    recounted_by = db.Column(db.String(50))
+    recounted_at = db.Column(db.DateTime)
+    supervisor_opinion = db.Column(db.String(500), default='')
+
+    check_item_rel = db.relationship('CheckItem', back_populates='recount_item_rel')
+    batch_rel = db.relationship('Batch')
+
+    @property
+    def diff_qty(self):
+        if self.actual_qty is None:
+            return None
+        return self.actual_qty - self.book_qty
 
 
 def login_required(role=None):
@@ -177,13 +251,19 @@ def index():
             CheckOrder.status == STATUS_PENDING
         ).all()
         high_diff_count = 0
+        recount_pending_count = 0
         for it in pending_items:
             if it.diff_status == DIFF_HIGH:
                 high_diff_count += 1
+            if it.recount_required and (not it.recount_item or it.recount_item.actual_qty is None):
+                recount_pending_count += 1
+        frozen_count = FreezeRecord.query.filter_by(frozen=True).count()
         recent_orders = CheckOrder.query.order_by(CheckOrder.created_at.desc()).limit(10).all()
         return render_template('supervisor_index.html',
                                pending_count=pending_count,
                                high_diff_count=high_diff_count,
+                               recount_pending_count=recount_pending_count,
+                               frozen_count=frozen_count,
                                recent_orders=recent_orders,
                                STATUS_LABELS=STATUS_LABELS)
     else:
@@ -211,8 +291,16 @@ def list_batches():
         q = q.filter(Batch.location == location)
     batches = q.order_by(Batch.created_at.desc()).all()
     locations = [r[0] for r in db.session.query(Batch.location).distinct().all()]
+    frozen_batch_ids = set()
+    frozen_locations = set()
+    for fr in FreezeRecord.query.filter_by(frozen=True).all():
+        if fr.batch_id:
+            frozen_batch_ids.add(fr.batch_id)
+        if fr.location:
+            frozen_locations.add(fr.location)
     return render_template('batches.html', batches=batches,
-                           keyword=keyword, location=location, locations=locations)
+                           keyword=keyword, location=location, locations=locations,
+                           frozen_batch_ids=frozen_batch_ids, frozen_locations=frozen_locations)
 
 
 @app.route('/batches/new', methods=['GET', 'POST'])
@@ -238,6 +326,8 @@ def new_batch():
             errors.append('商品名称不能为空')
         if not location:
             errors.append('仓位不能为空')
+        if FreezeRecord.is_location_frozen(location):
+            errors.append(f'仓位 {location} 已冻结，不能登记新批次，请先联系主管解冻')
         try:
             book_qty = int(book_qty_str)
             if book_qty < 0:
@@ -260,6 +350,66 @@ def new_batch():
         flash('批次登记成功', 'success')
         return redirect(url_for('list_batches'))
     return render_template('batch_form.html', form={})
+
+
+@app.route('/batches/<int:batch_id>/edit', methods=['GET', 'POST'])
+@login_required(ROLE_KEEPER)
+def edit_batch(batch_id):
+    batch = Batch.query.get_or_404(batch_id)
+    is_frozen = FreezeRecord.is_batch_frozen(batch_id)
+
+    if request.method == 'POST':
+        book_qty_str = request.form.get('book_qty', '').strip()
+        remark = request.form.get('remark', '').strip()
+        location = request.form.get('location', '').strip()
+        errors = []
+
+        try:
+            book_qty = int(book_qty_str)
+            if book_qty < 0:
+                errors.append('账面数量不能为负数')
+        except (ValueError, TypeError):
+            errors.append('账面数量必须是有效的整数')
+            book_qty = batch.book_qty
+
+        if is_frozen and book_qty != batch.book_qty:
+            errors.append(f'批次 {batch.batch_no} 已冻结，不能修改账面库存。如需修改，请先联系主管解冻。')
+        if FreezeRecord.is_location_frozen(location) and location != batch.location:
+            errors.append(f'仓位 {location} 已冻结，不能将批次移至该冻结仓位')
+
+        if errors:
+            for e in errors:
+                flash(e, 'danger')
+            form_data = {
+                'batch_no': batch.batch_no,
+                'product_code': batch.product_code,
+                'product_name': batch.product_name,
+                'location': location,
+                'book_qty': book_qty_str,
+                'unit': batch.unit,
+                'remark': remark,
+            }
+            return render_template('batch_form.html', form=form_data, batch=batch, is_frozen=is_frozen, editing=True)
+
+        if not is_frozen:
+            batch.book_qty = book_qty
+        batch.remark = remark
+        if not FreezeRecord.is_location_frozen(location):
+            batch.location = location
+        db.session.commit()
+        flash('批次信息已更新', 'success')
+        return redirect(url_for('list_batches'))
+
+    form_data = {
+        'batch_no': batch.batch_no,
+        'product_code': batch.product_code,
+        'product_name': batch.product_name,
+        'location': batch.location,
+        'book_qty': str(batch.book_qty),
+        'unit': batch.unit,
+        'remark': batch.remark or '',
+    }
+    return render_template('batch_form.html', form=form_data, batch=batch, is_frozen=is_frozen, editing=True)
 
 
 @app.route('/orders')
@@ -506,7 +656,6 @@ def review_order(order_id):
         item.supervisor_opinion = opinion_map.get(item.batch_id, item.supervisor_opinion)
 
     if action == 'confirm':
-        # 重复确认防护：只要已经确认过（含已生成调整记录），必须拒绝
         if order.status == STATUS_CONFIRMED:
             flash('该盘点单已确认，禁止重复确认！', 'danger')
             return redirect(url_for('view_order', order_id=order.id))
@@ -519,7 +668,17 @@ def review_order(order_id):
                 flash('存在未填写实盘数量的项，无法确认', 'danger')
                 return redirect(url_for('view_order', order_id=order.id))
 
-        # 每条明细均生成调整记录（差异为零也要写入，可追溯）
+        for item in order.items:
+            if item.recount_required:
+                if not item.recount_item or item.recount_item.actual_qty is None:
+                    flash(f'批次 {item.batch.batch_no} 需要重盘但结果缺失，必须先完成重盘才能确认', 'danger')
+                    return redirect(url_for('view_order', order_id=order.id))
+
+        existing_adjustments = Adjustment.query.filter_by(order_id=order.id).count()
+        if existing_adjustments > 0:
+            flash('该盘点单已生成过调整记录，禁止重复操作', 'danger')
+            return redirect(url_for('view_order', order_id=order.id))
+
         for item in order.items:
             before = item.batch.book_qty
             adjust = item.diff_qty or 0
@@ -537,15 +696,33 @@ def review_order(order_id):
                 reason=reason_str
             )
             db.session.add(adj)
-            # 仅非零差异修改批次库存，零差异保持原样
             if adjust != 0:
                 item.batch.book_qty = after
+
+        unfrozen_count = 0
+        for item in order.items:
+            bid = item.batch_id
+            loc = item.batch.location
+            fr_list = FreezeRecord.query.filter(
+                db.or_(
+                    db.and_(FreezeRecord.batch_id == bid, FreezeRecord.frozen == True),
+                    db.and_(FreezeRecord.location == loc, FreezeRecord.frozen == True)
+                )
+            ).all()
+            for fr in fr_list:
+                fr.frozen = False
+                fr.unfrozen_by = session['name']
+                fr.unfrozen_at = datetime.now()
+                unfrozen_count += 1
 
         order.status = STATUS_CONFIRMED
         order.supervisor_name = session['name']
         order.supervisor_remark = request.form.get('supervisor_remark', '').strip()
         db.session.commit()
-        flash(f'盘点单已确认，共生成 {len(order.items)} 条调整记录', 'success')
+        msg = f'盘点单已确认，共生成 {len(order.items)} 条调整记录'
+        if unfrozen_count > 0:
+            msg += f'，自动解冻 {unfrozen_count} 条冻结记录'
+        flash(msg, 'success')
 
     elif action == 'return':
         if order.status != STATUS_PENDING:
@@ -691,6 +868,191 @@ def export_diff():
 def list_adjustments():
     adjustments = Adjustment.query.order_by(Adjustment.created_at.desc()).all()
     return render_template('adjustments.html', adjustments=adjustments)
+
+
+@app.route('/freeze', methods=['GET', 'POST'])
+@login_required(ROLE_SUPERVISOR)
+def manage_freeze():
+    if request.method == 'POST':
+        freeze_type = request.form.get('freeze_type', 'batch')
+        remark = request.form.get('remark', '').strip()
+        errors = []
+
+        if freeze_type == 'batch':
+            batch_ids = request.form.getlist('batch_ids')
+            if not batch_ids:
+                errors.append('请至少选择一个批次')
+            for bid_str in batch_ids:
+                bid = int(bid_str)
+                if FreezeRecord.is_batch_frozen(bid):
+                    batch = Batch.query.get(bid)
+                    errors.append(f'批次 {batch.batch_no if batch else bid} 已处于冻结状态')
+                else:
+                    fr = FreezeRecord(
+                        batch_id=bid,
+                        frozen_by=session['name'],
+                        remark=remark
+                    )
+                    db.session.add(fr)
+        elif freeze_type == 'location':
+            location = request.form.get('location', '').strip()
+            if not location:
+                errors.append('请输入仓位')
+            elif FreezeRecord.is_location_frozen(location):
+                errors.append(f'仓位 {location} 已处于冻结状态')
+            else:
+                existing_at_location = Batch.query.filter_by(location=location).first()
+                if not existing_at_location:
+                    errors.append(f'仓位 {location} 不存在任何批次')
+                else:
+                    fr = FreezeRecord(
+                        location=location,
+                        frozen_by=session['name'],
+                        remark=remark
+                    )
+                    db.session.add(fr)
+
+        if errors:
+            for e in errors:
+                flash(e, 'danger')
+        else:
+            db.session.commit()
+            flash('冻结成功', 'success')
+        return redirect(url_for('manage_freeze'))
+
+    freeze_records = FreezeRecord.query.order_by(FreezeRecord.frozen_at.desc()).all()
+    batches = Batch.query.order_by(Batch.created_at.desc()).all()
+    locations = [r[0] for r in db.session.query(Batch.location).distinct().all()]
+    return render_template('freeze.html',
+                           freeze_records=freeze_records,
+                           batches=batches,
+                           locations=locations)
+
+
+@app.route('/freeze/<int:freeze_id>/unfreeze', methods=['POST'])
+@login_required(ROLE_SUPERVISOR)
+def unfreeze(freeze_id):
+    fr = FreezeRecord.query.get_or_404(freeze_id)
+    if not fr.frozen:
+        flash('该记录已解冻', 'warning')
+        return redirect(url_for('manage_freeze'))
+
+    fr.frozen = False
+    fr.unfrozen_by = session['name']
+    fr.unfrozen_at = datetime.now()
+    db.session.commit()
+    flash(f'{fr.target_label} 已解冻', 'success')
+    return redirect(url_for('manage_freeze'))
+
+
+@app.route('/orders/<int:order_id>/initiate_recount', methods=['POST'])
+@login_required(ROLE_SUPERVISOR)
+def initiate_recount(order_id):
+    order = CheckOrder.query.get_or_404(order_id)
+    if order.status != STATUS_PENDING:
+        flash('仅待复核状态可以发起重盘', 'danger')
+        return redirect(url_for('view_order', order_id=order.id))
+
+    high_diff_items = [item for item in order.items if item.diff_status == DIFF_HIGH]
+    if not high_diff_items:
+        flash('没有高差异项需要重盘', 'warning')
+        return redirect(url_for('view_order', order_id=order.id))
+
+    for item in high_diff_items:
+        if item.recount_initiated:
+            flash(f'批次 {item.batch.batch_no} 已发起过重盘', 'warning')
+            continue
+        item.recount_required = True
+        item.recount_initiated = True
+        rc = ReCountItem(
+            check_item_id=item.id,
+            order_id=order.id,
+            batch_id=item.batch_id,
+            book_qty=item.book_qty
+        )
+        db.session.add(rc)
+
+    db.session.commit()
+    flash(f'已为 {len(high_diff_items)} 个高差异批次发起重盘', 'success')
+    return redirect(url_for('view_order', order_id=order.id))
+
+
+@app.route('/orders/<int:order_id>/recount', methods=['GET', 'POST'])
+@login_required(ROLE_KEEPER)
+def enter_recount(order_id):
+    order = CheckOrder.query.get_or_404(order_id)
+
+    recount_items = ReCountItem.query.filter_by(order_id=order.id).all()
+    if not recount_items:
+        flash('该盘点单没有重盘任务', 'warning')
+        return redirect(url_for('view_order', order_id=order.id))
+
+    can_enter = any(rc.actual_qty is None for rc in recount_items)
+    if not can_enter:
+        flash('重盘结果已全部录入，如需修改请联系主管退回', 'info')
+        return redirect(url_for('view_order', order_id=order.id))
+
+    if request.method == 'POST':
+        errors = []
+        actual_qty_map = {}
+        diff_reason_map = {}
+
+        for key in request.form:
+            if key.startswith('recount_actual_qty_'):
+                ci_id = int(key.split('_')[3])
+                val = request.form.get(key, '').strip()
+                actual_qty_map[ci_id] = val
+            if key.startswith('recount_diff_reason_'):
+                ci_id = int(key.split('_')[3])
+                diff_reason_map[ci_id] = request.form.get(key, '').strip()
+
+        parsed_actual = {}
+        for rc in recount_items:
+            ci_id = rc.check_item_id
+            val = actual_qty_map.get(ci_id, '')
+            if val == '' or val is None:
+                errors.append(f'批次 {rc.batch_rel.batch_no} 重盘实盘数量不能为空')
+                continue
+            try:
+                qty = int(val)
+                if qty < 0:
+                    errors.append(f'批次 {rc.batch_rel.batch_no} 重盘实盘数量不能为负数')
+                    continue
+                parsed_actual[ci_id] = qty
+            except (ValueError, TypeError):
+                errors.append(f'批次 {rc.batch_rel.batch_no} 重盘实盘数量必须是有效的整数')
+
+        if errors:
+            for e in errors:
+                flash(e, 'danger')
+            return render_template('recount_form.html',
+                                   order=order,
+                                   recount_items=recount_items,
+                                   actual_qty_map=actual_qty_map,
+                                   diff_reason_map=diff_reason_map)
+
+        for rc in recount_items:
+            ci_id = rc.check_item_id
+            rc.actual_qty = parsed_actual.get(ci_id, rc.actual_qty)
+            rc.diff_reason = diff_reason_map.get(ci_id, rc.diff_reason)
+            rc.recounted_by = session['name']
+            rc.recounted_at = datetime.now()
+
+        db.session.commit()
+        flash('重盘结果已录入，等待主管复核', 'success')
+        return redirect(url_for('view_order', order_id=order.id))
+
+    actual_qty_map = {}
+    diff_reason_map = {}
+    for rc in recount_items:
+        actual_qty_map[rc.check_item_id] = str(rc.actual_qty) if rc.actual_qty is not None else ''
+        diff_reason_map[rc.check_item_id] = rc.diff_reason
+
+    return render_template('recount_form.html',
+                           order=order,
+                           recount_items=recount_items,
+                           actual_qty_map=actual_qty_map,
+                           diff_reason_map=diff_reason_map)
 
 
 def init_db():
